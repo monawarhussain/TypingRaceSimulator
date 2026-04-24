@@ -811,6 +811,27 @@ public class Typist
     }
 
     /**
+     * Restores both upgrade levels from persisted profile data.
+     *
+     * @param keyboardLevel keyboard upgrade level to restore
+     * @param wristLevel wrist support upgrade level to restore
+     */
+    public void setUpgradeLevels(int keyboardLevel, int wristLevel)
+    {
+        if (keyboardLevel < 0)
+        {
+            keyboardLevel = 0;
+        }
+        if (wristLevel < 0)
+        {
+            wristLevel = 0;
+        }
+
+        keyboardUpgradeLevel = keyboardLevel;
+        wristSupportUpgradeLevel = wristLevel;
+    }
+
+    /**
      * Returns total invested upgrade coins.
      *
      * @return total investment
