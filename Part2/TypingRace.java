@@ -477,6 +477,7 @@ public class TypingRace
     {
         for (int i = 0; i < seatCount; i++)
         {
+            final int seatIndex = i;
             final Typist currentTypist = typists[i];
             boolean confirmed = false;
 
@@ -602,6 +603,17 @@ public class TypingRace
                                 return;
                             }
 
+                            if (isDuplicateNameInConfiguredSeats(typedName, seatIndex))
+                            {
+                                JOptionPane.showMessageDialog(
+                                    raceFrame,
+                                    "That name is already used by another typist. Please choose a unique name.",
+                                    "Duplicate Name",
+                                    JOptionPane.WARNING_MESSAGE
+                                );
+                                return;
+                            }
+
                             selectedName[0] = typedName;
                             selectedSymbol[0] = typedSymbol;
                             selectedStyle[0] = styleBox.getSelectedItem().toString();
@@ -633,7 +645,6 @@ public class TypingRace
                     currentTypist.setDisplaySymbol(selectedSymbol[0]);
                     currentTypist.setTypingStyle(selectedStyle[0]);
                     currentTypist.setKeyboardType(selectedKeyboard[0]);
-                    currentTypist.setSponsor(selectedSponsor[0]);
                     currentTypist.setAccessories(
                         selectedWristSupport[0],
                         selectedEnergyDrink[0],
@@ -641,6 +652,9 @@ public class TypingRace
                     );
                     boolean wasExistingPlayer = hasExistingHistory(currentTypist);
                     applyPersistedHistoryToTypist(currentTypist);
+                    
+                    // Set sponsor AFTER loading history so UI selection takes precedence
+                    currentTypist.setSponsor(selectedSponsor[0]);
                     
                     // Show upgrade status on first race for returning players
                     if (isFirstRaceOfSession && wasExistingPlayer)
@@ -657,6 +671,39 @@ public class TypingRace
         {
             isFirstRaceOfSession = false;
         }
+    }
+
+    /**
+     * Returns true if the provided name is already used by an earlier configured seat.
+     * Comparison is case-insensitive after trimming.
+     *
+     * @param name candidate typist name
+     * @param currentSeatIndex seat index currently being configured
+     * @return true when duplicate exists
+     */
+    private boolean isDuplicateNameInConfiguredSeats(String name, int currentSeatIndex)
+    {
+        String candidate = name == null ? "" : name.trim();
+        if (candidate.isEmpty())
+        {
+            return false;
+        }
+
+        for (int i = 0; i < currentSeatIndex; i++)
+        {
+            if (typists[i] == null)
+            {
+                continue;
+            }
+
+            String existingName = typists[i].getName();
+            if (existingName != null && candidate.equalsIgnoreCase(existingName.trim()))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
