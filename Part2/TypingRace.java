@@ -43,7 +43,9 @@ public class TypingRace
     private int raceCounter;
     private boolean raceInProgress;
     private Map<String, List<Typist.RaceRecord>> persistedHistoryByKey;
+    private Map<String, int[]> persistedUpgradeLevelsByKey;
     private double[] rankImpactBurnoutMultipliers;
+    private boolean isFirstRaceOfSession;
 
     private static final String SHORT_PASSAGE = "The quick brown fox jumps over the lazy dog";
     private static final String MEDIUM_PASSAGE = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.";
@@ -113,7 +115,9 @@ public class TypingRace
         this.raceCounter = 0;
         this.raceInProgress = false;
         this.persistedHistoryByKey = new HashMap<String, List<Typist.RaceRecord>>();
+        this.persistedUpgradeLevelsByKey = new HashMap<String, int[]>();
         this.rankImpactBurnoutMultipliers = new double[MAX_SEAT_COUNT];
+        this.isFirstRaceOfSession = true;
         loadPersistedHistory();
     }
 
@@ -635,10 +639,23 @@ public class TypingRace
                         selectedEnergyDrink[0],
                         selectedNoiseCancelling[0]
                     );
+                    boolean wasExistingPlayer = hasExistingHistory(currentTypist);
                     applyPersistedHistoryToTypist(currentTypist);
+                    
+                    // Show upgrade status on first race for returning players
+                    if (isFirstRaceOfSession && wasExistingPlayer)
+                    {
+                        showPlayerUpgrades(currentTypist);
+                    }
+                    
                     confirmed = true;
                 }
             }
+        }
+
+        if (isFirstRaceOfSession)
+        {
+            isFirstRaceOfSession = false;
         }
     }
 
@@ -1407,11 +1424,13 @@ public class TypingRace
     {
         String currentKey = getTypistKey(typist);
         List<Typist.RaceRecord> persistedHistory = persistedHistoryByKey.get(currentKey);
+        int[] persistedLevels = getPersistedUpgradeLevels(currentKey);
 
         // Exact match found
         if (persistedHistory != null)
         {
             typist.replaceRaceHistory(cloneHistory(persistedHistory));
+            typist.setUpgradeLevels(persistedLevels[0], persistedLevels[1]);
             return;
         }
 
@@ -1427,16 +1446,38 @@ public class TypingRace
             {
                 // Load the existing player's history
                 typist.replaceRaceHistory(cloneHistory(existingHistory));
+                int[] existingLevels = getPersistedUpgradeLevels(existingKeyWithSameName);
+                typist.setUpgradeLevels(existingLevels[0], existingLevels[1]);
 
                 // Move the history to the new key (with updated symbol)
                 persistedHistoryByKey.remove(existingKeyWithSameName);
                 persistedHistoryByKey.put(currentKey, cloneHistory(existingHistory));
+                persistedUpgradeLevelsByKey.remove(existingKeyWithSameName);
+                persistedUpgradeLevelsByKey.put(currentKey, new int[] {existingLevels[0], existingLevels[1]});
                 return;
             }
         }
 
         // No existing player found; start fresh
         typist.clearRaceHistory();
+        typist.setUpgradeLevels(0, 0);
+    }
+
+    /**
+     * Returns the persisted upgrade levels for the given player key.
+     *
+     * @param key persistence key
+     * @return array containing keyboard and wrist upgrade levels
+     */
+    private int[] getPersistedUpgradeLevels(String key)
+    {
+        int[] levels = persistedUpgradeLevelsByKey.get(key);
+        if (levels == null)
+        {
+            return new int[] {0, 0};
+        }
+
+        return new int[] {levels[0], levels[1]};
     }
 
     /**
@@ -1466,6 +1507,46 @@ public class TypingRace
     }
 
     /**
+     * Checks if a player profile has existing race history in persistence before loading.
+     * Used to detect returning players on first race of session.
+     * @param typist the typist to check
+     * @return true if any persisted history exists for this player
+     */
+    private boolean hasExistingHistory(Typist typist)
+    {
+        String currentKey = getTypistKey(typist);
+        if (persistedHistoryByKey.containsKey(currentKey))
+        {
+            return true;
+        }
+
+        String nameKey = findPlayerKeyByName(typist.getName());
+        return nameKey != null;
+    }
+
+    /**
+     * Displays a dialog showing a returning player's accumulated upgrades.
+     * Called on first race after game launch for players with upgrades.
+     * @param typist the returning player
+     */
+    private void showPlayerUpgrades(Typist typist)
+    {
+        StringBuilder message = new StringBuilder();
+        message.append("Welcome back, ").append(typist.getName()).append("!\n\n");
+        message.append("Your accumulated upgrades:\n");
+        message.append("- Keyboard Upgrades: Level ").append(typist.getKeyboardUpgradeLevel()).append("\n");
+        message.append("- Wrist Support Upgrades: Level ").append(typist.getWristSupportUpgradeLevel()).append("\n");
+        message.append("- Available Coins: ").append(typist.getAvailableCoins()).append("\n");
+
+        JOptionPane.showMessageDialog(
+            raceFrame,
+            message.toString(),
+            "Player Status",
+            JOptionPane.INFORMATION_MESSAGE
+        );
+    }
+
+    /**
      * Merges currently seated typists' history into the persistence cache.
      */
     private void updatePersistenceCacheFromCurrentTypists()
@@ -1474,6 +1555,10 @@ public class TypingRace
         {
             String key = getTypistKey(typists[i]);
             persistedHistoryByKey.put(key, cloneHistory(typists[i].getRaceHistory()));
+            persistedUpgradeLevelsByKey.put(
+                key,
+                new int[] {typists[i].getKeyboardUpgradeLevel(), typists[i].getWristSupportUpgradeLevel()}
+            );
         }
     }
 
@@ -1550,6 +1635,25 @@ public class TypingRace
                     {
                         persistedHistoryByKey.put(key, new ArrayList<Typist.RaceRecord>());
                     }
+                    if (!persistedUpgradeLevelsByKey.containsKey(key))
+                    {
+                        persistedUpgradeLevelsByKey.put(key, new int[] {0, 0});
+                    }
+                    continue;
+                }
+
+                if (parts.length >= 4 && "PLAYER".equals(parts[0]))
+                {
+                    String key = decodeText(parts[1]);
+                    int keyboardLevel = Integer.parseInt(parts[2]);
+                    int wristLevel = Integer.parseInt(parts[3]);
+
+                    if (!persistedHistoryByKey.containsKey(key))
+                    {
+                        persistedHistoryByKey.put(key, new ArrayList<Typist.RaceRecord>());
+                    }
+
+                    persistedUpgradeLevelsByKey.put(key, new int[] {keyboardLevel, wristLevel});
                     continue;
                 }
 
@@ -1616,6 +1720,7 @@ public class TypingRace
         catch (Exception e)
         {
             persistedHistoryByKey.clear();
+            persistedUpgradeLevelsByKey.clear();
             raceCounter = 0;
         }
     }
@@ -1635,8 +1740,9 @@ public class TypingRace
             {
                 String keyEncoded = encodeText(entry.getKey());
                 List<Typist.RaceRecord> history = entry.getValue();
+                int[] upgradeLevels = getPersistedUpgradeLevels(entry.getKey());
 
-                writer.write("PLAYER|" + keyEncoded);
+                writer.write("PLAYER|" + keyEncoded + "|" + upgradeLevels[0] + "|" + upgradeLevels[1]);
                 writer.newLine();
 
                 for (int i = 0; i < history.size(); i++)
