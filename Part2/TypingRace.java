@@ -1399,20 +1399,70 @@ public class TypingRace
 
     /**
      * Applies persisted history to a typist after name/symbol selection.
+     * If a player with the same name exists but different symbol,
+     * updates the symbol and loads that player's history.
      * @param typist the typist to whom to apply the persisted history
      */
     private void applyPersistedHistoryToTypist(Typist typist)
     {
-        String key = getTypistKey(typist);
-        List<Typist.RaceRecord> persistedHistory = persistedHistoryByKey.get(key);
+        String currentKey = getTypistKey(typist);
+        List<Typist.RaceRecord> persistedHistory = persistedHistoryByKey.get(currentKey);
 
-        if (persistedHistory == null)
+        // Exact match found
+        if (persistedHistory != null)
         {
-            typist.clearRaceHistory();
+            typist.replaceRaceHistory(cloneHistory(persistedHistory));
             return;
         }
 
-        typist.replaceRaceHistory(cloneHistory(persistedHistory));
+        // Try to find an existing player with the same name but different symbol
+        String typistName = typist.getName();
+        String existingKeyWithSameName = findPlayerKeyByName(typistName);
+
+        if (existingKeyWithSameName != null)
+        {
+            // Found a player with the same name but different symbol
+            List<Typist.RaceRecord> existingHistory = persistedHistoryByKey.get(existingKeyWithSameName);
+            if (existingHistory != null)
+            {
+                // Load the existing player's history
+                typist.replaceRaceHistory(cloneHistory(existingHistory));
+
+                // Move the history to the new key (with updated symbol)
+                persistedHistoryByKey.remove(existingKeyWithSameName);
+                persistedHistoryByKey.put(currentKey, cloneHistory(existingHistory));
+                return;
+            }
+        }
+
+        // No existing player found; start fresh
+        typist.clearRaceHistory();
+    }
+
+    /**
+     * Finds a player's persistence key by name only (ignoring symbol).
+     * Returns the first matching key where the name part matches.
+     * @param name the player name to search for
+     * @return the persistence key if found, or null
+     */
+    private String findPlayerKeyByName(String name)
+    {
+        if (name == null || name.isEmpty())
+        {
+            return null;
+        }
+
+        String namePart = "||" + name;
+
+        for (String key : persistedHistoryByKey.keySet())
+        {
+            if (key.endsWith(namePart))
+            {
+                return key;
+            }
+        }
+
+        return null;
     }
 
     /**
